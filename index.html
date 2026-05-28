@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>班級出缺席儀表板</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.4.21/vue.global.prod.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ════ 設計主題：深色精密儀表板 ════ */
+:root {
+  --bg:#09090f; --s1:#11121a; --s2:#1a1b27; --s3:#22243a;
+  --bd:#2a2d45; --bd2:#363a5a;
+  --tx:#dde1f0; --mt:#5a6080; --mt2:#8a90b4;
+  --green:#3ddc84; --red:#ff5f6d; --yel:#ffcb4f;
+  --blue:#4d9fff; --purple:#b26cff; --teal:#2ee8cb;
+  --accent:#4d9fff;
+  --font-mono:'JetBrains Mono',monospace;
+  --font-main:'Noto Sans TC',sans-serif;
+}
+*, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:var(--font-main); background:var(--bg); color:var(--tx); min-height:100vh; }
+
+/* ── 上傳頁 ── */
+.upload-page {
+  min-height:100vh; display:flex; align-items:center; justify-content:center;
+  background:radial-gradient(ellipse 80% 60% at 50% 40%, #1a1f3a 0%, #09090f 70%);
+}
+.upload-box {
+  width:560px; text-align:center;
+}
+.upload-logo { font-size:11px; letter-spacing:6px; color:var(--mt2); text-transform:uppercase; margin-bottom:28px; }
+.upload-title { font-size:30px; font-weight:700; margin-bottom:8px; background:linear-gradient(135deg,#fff,var(--blue)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+.upload-sub { font-size:13px; color:var(--mt2); margin-bottom:36px; line-height:1.7; }
+.drop-zone {
+  border:2px dashed var(--bd2); border-radius:16px; padding:48px 32px;
+  cursor:pointer; transition:all .25s; background:var(--s1);
+  position:relative; overflow:hidden;
+}
+.drop-zone::before {
+  content:''; position:absolute; inset:0;
+  background:linear-gradient(135deg,rgba(77,159,255,.03),rgba(178,108,255,.03));
+  opacity:0; transition:opacity .3s;
+}
+.drop-zone.drag-over { border-color:var(--blue); background:rgba(77,159,255,.06); }
+.drop-zone.drag-over::before { opacity:1; }
+.drop-icon { font-size:48px; margin-bottom:16px; display:block; }
+.drop-text { font-size:15px; font-weight:500; margin-bottom:6px; }
+.drop-hint { font-size:12px; color:var(--mt); }
+.file-input { display:none; }
+.upload-btn {
+  display:inline-block; margin-top:20px; padding:11px 28px;
+  background:var(--blue); border:none; border-radius:8px; color:#fff;
+  font-size:13px; font-weight:600; cursor:pointer; font-family:inherit;
+  transition:opacity .2s;
+}
+.upload-btn:hover { opacity:.88; }
+.upload-format {
+  margin-top:28px; padding:16px 20px; background:var(--s2);
+  border:1px solid var(--bd); border-radius:10px; text-align:left;
+}
+.upload-format-title { font-size:10px; letter-spacing:3px; color:var(--mt2); text-transform:uppercase; margin-bottom:10px; }
+.format-tag {
+  display:inline-block; margin:3px; padding:3px 10px;
+  background:var(--s3); border:1px solid var(--bd2);
+  border-radius:20px; font-size:11px; color:var(--mt2); font-family:var(--font-mono);
+}
+.err-msg { color:var(--red); font-size:12px; margin-top:12px; }
+
+/* ══ 儀表板 ══ */
+.dashboard { padding:20px; max-width:1400px; margin:0 auto; }
+
+/* 頂列 */
+.topbar {
+  display:flex; justify-content:space-between; align-items:flex-end;
+  margin-bottom:22px; padding-bottom:16px;
+  border-bottom:1px solid var(--bd);
+}
+.topbar-left .badge-row { display:flex; gap:8px; margin-bottom:6px; flex-wrap:wrap; }
+.meta-badge {
+  padding:2px 10px; border-radius:20px; font-size:10px;
+  background:var(--s2); border:1px solid var(--bd); color:var(--mt2);
+  font-family:var(--font-mono);
+}
+.topbar-left h1 { font-size:20px; font-weight:700; }
+.back-btn {
+  padding:7px 16px; border-radius:7px; border:1px solid var(--bd2);
+  background:none; color:var(--mt2); cursor:pointer; font-family:inherit; font-size:12px;
+  transition:all .15s;
+}
+.back-btn:hover { border-color:var(--blue); color:var(--blue); }
+
+/* KPI */
+.kpi-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-bottom:18px; }
+.kpi {
+  background:var(--s1); border:1px solid var(--bd); border-radius:12px; padding:16px;
+  position:relative; overflow:hidden;
+}
+.kpi::after { content:''; position:absolute; top:0; left:0; right:0; height:2px; }
+.kpi.c-green::after { background:var(--green); }
+.kpi.c-red::after   { background:var(--red); }
+.kpi.c-yel::after   { background:var(--yel); }
+.kpi.c-blue::after  { background:var(--blue); }
+.kpi.c-purple::after{ background:var(--purple); }
+.kpi-label { font-size:9px; letter-spacing:2.5px; color:var(--mt); text-transform:uppercase; margin-bottom:8px; }
+.kpi-val { font-size:30px; font-weight:700; font-family:var(--font-mono); line-height:1; }
+.kpi-val.c-green { color:var(--green); }
+.kpi-val.c-red   { color:var(--red); }
+.kpi-val.c-yel   { color:var(--yel); }
+.kpi-val.c-blue  { color:var(--blue); }
+.kpi-val.c-purple{ color:var(--purple); }
+.kpi-sub { font-size:11px; color:var(--mt); margin-top:6px; line-height:1.5; }
+
+/* Alert */
+.alert-bar {
+  display:flex; flex-wrap:wrap; gap:7px; align-items:center;
+  padding:12px 16px; border-radius:10px; margin-bottom:18px;
+  background:rgba(255,95,109,.07); border:1px solid rgba(255,95,109,.25);
+}
+.alert-title { font-size:9px; letter-spacing:3px; color:var(--red); text-transform:uppercase; flex-shrink:0; }
+.alert-chip {
+  padding:3px 10px; border-radius:20px; font-size:11px; cursor:pointer;
+  background:rgba(255,95,109,.12); border:1px solid rgba(255,95,109,.3); color:var(--red);
+  font-family:var(--font-mono); transition:background .15s;
+}
+.alert-chip:hover { background:rgba(255,95,109,.25); }
+
+/* Layout */
+.chart-row-2 { display:grid; grid-template-columns:2fr 1fr; gap:14px; margin-bottom:14px; }
+.chart-row-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; margin-bottom:18px; }
+.card {
+  background:var(--s1); border:1px solid var(--bd); border-radius:12px; padding:16px;
+}
+.card-title { font-size:9px; letter-spacing:2.5px; color:var(--mt2); text-transform:uppercase; margin-bottom:14px; }
+.chart-wrap { position:relative; height:210px; }
+
+/* Heatmap */
+.hm-scroll { overflow-x:auto; }
+.hm-day-header { display:flex; padding-left:96px; gap:3px; margin-bottom:3px; }
+.hm-day-lbl { width:28px; font-size:8px; color:var(--mt); text-align:center; font-family:var(--font-mono); }
+.hm-row { display:flex; align-items:center; gap:3px; margin-bottom:2px; }
+.hm-id { width:90px; font-size:9px; color:var(--mt2); font-family:var(--font-mono); text-align:right; padding-right:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hm-cell { width:28px; height:20px; border-radius:3px; cursor:pointer; transition:transform .1s; flex-shrink:0; }
+.hm-cell:hover { transform:scale(1.15); }
+.hm-legend { display:flex; align-items:center; gap:8px; padding-left:96px; margin-top:8px; }
+.hm-legend-cell { width:24px; height:14px; border-radius:3px; }
+.hm-legend-txt { font-size:9px; color:var(--mt); }
+
+/* Controls & Table */
+.ctrl-row {
+  display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; align-items:center;
+}
+.ctrl-label { font-size:10px; color:var(--mt); }
+.ctrl-btn {
+  padding:5px 12px; border-radius:6px; border:1px solid var(--bd2);
+  background:none; color:var(--mt); cursor:pointer; font-family:inherit; font-size:11px;
+  transition:all .15s;
+}
+.ctrl-btn.active { background:var(--blue); border-color:var(--blue); color:#fff; }
+.ctrl-search {
+  flex:1; min-width:160px; padding:6px 12px; border-radius:8px;
+  background:var(--s2); border:1px solid var(--bd); color:var(--tx);
+  font-family:var(--font-mono); font-size:12px; outline:none;
+}
+.ctrl-search:focus { border-color:var(--blue); }
+.ctrl-count { font-size:11px; color:var(--mt); margin-left:4px; }
+
+.tbl-wrap { overflow-x:auto; max-height:380px; overflow-y:auto; }
+table { width:100%; border-collapse:collapse; }
+th {
+  position:sticky; top:0; background:var(--s1);
+  text-align:left; padding:8px 10px;
+  font-size:9px; letter-spacing:1.5px; color:var(--mt);
+  border-bottom:1px solid var(--bd); font-family:var(--font-mono); font-weight:400;
+  cursor:pointer; user-select:none; white-space:nowrap;
+}
+th:hover { color:var(--tx); }
+td { padding:9px 10px; font-size:12px; border-bottom:1px solid #1a1b27; white-space:nowrap; }
+tr:last-child td { border-bottom:none; }
+tr:hover td { background:var(--s2); }
+.mono { font-family:var(--font-mono); }
+.badge {
+  display:inline-block; padding:2px 8px; border-radius:10px;
+  font-size:10px; font-family:var(--font-mono);
+}
+.b-ok     { background:rgba(61,220,132,.12); color:var(--green); }
+.b-warn   { background:rgba(255,203,79,.12); color:var(--yel); }
+.b-danger { background:rgba(255,95,109,.16); color:var(--red); }
+.rate-bar { height:4px; background:var(--bd); border-radius:2px; overflow:hidden; width:72px; margin-top:3px; }
+.rate-fill { height:100%; border-radius:2px; }
+
+/* Vue badge */
+.vue-tag { display:inline-block; background:#42b883; color:#fff; font-size:9px; padding:1px 6px; border-radius:3px; vertical-align:middle; font-family:var(--font-mono); margin-left:4px; }
+
+@media(max-width:960px) {
+  .kpi-grid { grid-template-columns:repeat(3,1fr); }
+  .chart-row-2,.chart-row-3 { grid-template-columns:1fr; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ════ 上傳畫面 ════ -->
+  <upload-page v-if="!data" @loaded="onDataLoaded" />
+
+  <!-- ════ 儀表板 ════ -->
+  <dashboard v-else :data="data" @reset="data=null" />
+
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted, watch, nextTick } = Vue;
+
+/* ══════════════════════════════
+   工具函式
+══════════════════════════════ */
+function parseExcel(arrayBuffer) {
+  const wb = XLSX.read(arrayBuffer, { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  if (!rows.length) throw new Error('工作表是空的');
+
+  const headers = rows[0];
+  // 找出日期欄（含 . 和 :）
+  const dateCols = headers.reduce((acc, h, i) => {
+    if (h && String(h).match(/\d{4}\.\d{2}\.\d{2}\s\d{2}:\d{2}/)) acc.push({ i, label: String(h) });
+    return acc;
+  }, []);
+  if (!dateCols.length) throw new Error('找不到日期欄位，請確認格式如：2026.03.06 09:00');
+
+  // 統計欄索引
+  const hi = (name) => headers.findIndex(h => h === name);
+  const STAT = {
+    present:  hi('出席總人數'),
+    late:     hi('遲到總計'),
+    leaveEarly: hi('早退總計'),
+    sick:     hi('病假總計'),
+    personal: hi('事假總計'),
+    official: hi('公假總計'),
+    absent:   hi('缺席總計'),
+  };
+  const totalSessions = dateCols.length;
+
+  // 上課日（去重）
+  const classDays = [...new Set(dateCols.map(d => d.label.slice(0, 10)))];
+
+  // 學生資料
+  const students = [];
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row[0]) continue;
+    const present = Number(row[STAT.present]) || 0;
+    const absent  = Number(row[STAT.absent])  || 0;
+    const rate    = totalSessions ? Math.round(present / totalSessions * 100) : 0;
+
+    // 每日出席（每天節數）
+    const daily = {};
+    for (const day of classDays) {
+      const dayItems = dateCols.filter(d => d.label.startsWith(day));
+      daily[day] = dayItems.filter(d => row[d.i] === '出席').length;
+    }
+
+    students.push({
+      account:  String(row[0]),
+      seat:     String(row[1]).padStart(3, '0'),
+      dept:     String(row[3]),
+      grade:    String(row[4]),
+      cls:      String(row[5]),
+      present, absent,
+      late:     Number(row[STAT.late])     || 0,
+      sick:     Number(row[STAT.sick])     || 0,
+      personal: Number(row[STAT.personal]) || 0,
+      official: Number(row[STAT.official]) || 0,
+      rate,
+      daily,
+    });
+  }
+  if (!students.length) throw new Error('沒有找到學生資料（第2列以後）');
+
+  // 每日班級出席率
+  const dailyRates = classDays.map(day => {
+    const dayItems = dateCols.filter(d => d.label.startsWith(day));
+    let total = 0, present = 0;
+    for (const row of rows.slice(1)) {
+      if (!row[0]) continue;
+      for (const d of dayItems) { total++; if (row[d.i] === '出席') present++; }
+    }
+    return total ? Math.round(present / total * 100 * 10) / 10 : 0;
+  });
+
+  const dept = students[0]?.dept || '—';
+  const cls  = students[0]?.cls  || '—';
+
+  return { classDays, dailyRates, totalSessions, students, dept, cls };
+}
+
+/* ══════════════════════════════
+   元件：上傳頁  (類似 React functional component)
+══════════════════════════════ */
+const UploadPage = {
+  emits: ['loaded'],
+  setup(_, { emit }) {
+    const drag    = ref(false);
+    const loading = ref(false);
+    const errMsg  = ref('');
+
+    async function handleFile(file) {
+      if (!file) return;
+      if (!file.name.match(/\.xlsx?$/i)) { errMsg.value = '⚠ 請選擇 .xlsx 或 .xls 格式的 Excel 檔案'; return; }
+      loading.value = true; errMsg.value = '';
+      try {
+        const buf = await file.arrayBuffer();
+        const result = parseExcel(buf);
+        emit('loaded', result);
+      } catch (e) {
+        errMsg.value = '❌ ' + e.message;
+      }
+      loading.value = false;
+    }
+
+    const onDrop = (e) => { e.preventDefault(); drag.value = false; handleFile(e.dataTransfer.files[0]); };
+    const onInput = (e) => handleFile(e.target.files[0]);
+    const onClick = () => document.getElementById('fileInput').click();
+
+    return { drag, loading, errMsg, onDrop, onInput, onClick };
+  },
+  template: `
+  <div class="upload-page">
+    <div class="upload-box">
+      <div class="upload-logo">Attendance Management System <span class="vue-tag">Vue 3</span></div>
+      <h1 class="upload-title">班級出缺席儀表板</h1>
+      <p class="upload-sub">上傳點名 Excel 檔案，系統自動解析並產生完整出席分析報告<br>
+        資料不會上傳至伺服器，完全在瀏覽器本地處理</p>
+
+      <div class="drop-zone" :class="{ 'drag-over': drag }"
+        @click="onClick"
+        @dragover.prevent="drag=true"
+        @dragleave="drag=false"
+        @drop="onDrop">
+        <span class="drop-icon">{{ loading ? '⏳' : '📊' }}</span>
+        <div class="drop-text">{{ loading ? '解析中...' : '點擊選擇或拖曳 Excel 檔案' }}</div>
+        <div class="drop-hint">支援 .xlsx / .xls 格式</div>
+        <input id="fileInput" type="file" class="file-input" accept=".xlsx,.xls" @change="onInput">
+      </div>
+
+      <div class="err-msg" v-if="errMsg">{{ errMsg }}</div>
+
+      <div class="upload-format" style="margin-top:20px">
+        <div class="upload-format-title">必要欄位（第1列表頭）</div>
+        <span v-for="col in ['帳號','座號','姓名','院系','年級','班級']" :key="col" class="format-tag" style="color:#60a5fa">{{ col }}</span>
+        <span class="format-tag" style="border-style:dashed;color:#a78bfa">2026.03.06 09:00 …（多個日期時間欄）</span>
+        <span v-for="col in ['出席總人數','缺席總計','遲到總計','病假總計','事假總計']" :key="col" class="format-tag" style="color:#4ade80">{{ col }}</span>
+        <div style="margin-top:10px;font-size:11px;color:var(--mt)">
+          📋 請<a href="rollcall-template.xlsx" download style="color:var(--blue)">下載範本檔案</a>對照格式
+        </div>
+      </div>
+    </div>
+  </div>`
+};
+
+/* ══════════════════════════════
+   元件：圖表區
+══════════════════════════════ */
+const ChartPanel = {
+  props: ['data'],
+  setup(props) {
+    const lineRef     = ref(null);
+    const donutRef    = ref(null);
+    const histRef     = ref(null);
+    const gradeRef    = ref(null);
+    const leaveRef    = ref(null);
+    let charts = [];
+
+    const COPTS = (extra={}) => ({
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color:'#8a90b4', font:{family:'Noto Sans TC'}, boxWidth:12 } } },
+      scales: {
+        x: { ticks:{color:'#5a6080',font:{size:10}}, grid:{color:'#1a1b27'} },
+        y: { ticks:{color:'#5a6080'}, grid:{color:'#1a1b27'} }
+      },
+      ...extra
+    });
+
+    function buildCharts() {
+      charts.forEach(c => c.destroy());
+      charts = [];
+      const { classDays, dailyRates, students } = props.data;
+
+      // ① 趨勢折線
+      charts.push(new Chart(lineRef.value, {
+        type: 'line',
+        data: {
+          labels: classDays.map(d => d.slice(5)),
+          datasets: [{ label:'出席率 (%)', data:dailyRates,
+            borderColor:'#4d9fff', backgroundColor:'rgba(77,159,255,.12)',
+            tension:.4, fill:true, pointRadius:5, pointBackgroundColor:'#4d9fff' }]
+        },
+        options: { ...COPTS(), plugins: { ...COPTS().plugins,
+          tooltip:{ callbacks:{ label:c=>`出席率：${c.parsed.y}%` } } } }
+      }));
+
+      // ② 圓餅
+      const tp = students.reduce((s,x)=>s+x.present,0);
+      const ta = students.reduce((s,x)=>s+x.absent,0);
+      charts.push(new Chart(donutRef.value, {
+        type: 'doughnut',
+        data: { labels:['出席','缺席'],
+          datasets:[{ data:[tp,ta],
+            backgroundColor:['rgba(61,220,132,.75)','rgba(255,95,109,.75)'],
+            borderColor:'#11121a', borderWidth:3 }] },
+        options: { responsive:true, maintainAspectRatio:false, cutout:'62%',
+          plugins:{ legend:{ position:'bottom', labels:{color:'#8a90b4',font:{family:'Noto Sans TC'},padding:10} },
+            tooltip:{ callbacks:{ label:c=>`${c.label}：${c.parsed}（${Math.round(c.parsed/(tp+ta)*100)}%）` } } } }
+      }));
+
+      // ③ 缺席分布
+      const bins = [[0,0],[1,5],[6,10],[11,15],[16,20],[21,999]];
+      const bLbl = ['0','1-5','6-10','11-15','16-20','21+'];
+      const bClr = ['#3ddc84','#3ddc84','#ffcb4f','#ffcb4f','#ff5f6d','#ff5f6d'];
+      charts.push(new Chart(histRef.value, {
+        type:'bar',
+        data:{ labels:bLbl, datasets:[{ label:'人數',
+          data: bins.map(([lo,hi])=>students.filter(s=>s.absent>=lo&&s.absent<=hi).length),
+          backgroundColor:bClr, borderRadius:5, borderSkipped:false }] },
+        options:{ ...COPTS(), plugins:{ ...COPTS().plugins, legend:{display:false} },
+          scales:{ ...COPTS().scales, y:{ ...COPTS().scales.y, ticks:{ stepSize:1 } } } }
+      }));
+
+      // ④ 年級出席率
+      const grades = [...new Set(students.map(s=>s.grade))].sort();
+      const gClrs  = ['#4d9fff','#b26cff','#2ee8cb','#ffcb4f'];
+      charts.push(new Chart(gradeRef.value, {
+        type:'bar',
+        data:{ labels: grades.map(g=>g+'年級'),
+          datasets:[{ label:'平均出席率(%)',
+            data: grades.map(g=>{ const gs=students.filter(s=>s.grade===g); return Math.round(gs.reduce((s,x)=>s+x.rate,0)/gs.length); }),
+            backgroundColor: gClrs, borderRadius:6, borderSkipped:false }] },
+        options:{ ...COPTS(), plugins:{ ...COPTS().plugins, legend:{display:false} },
+          scales:{ ...COPTS().scales, y:{ ...COPTS().scales.y, min:0, max:100 } } }
+      }));
+
+      // ⑤ 假別
+      charts.push(new Chart(leaveRef.value, {
+        type:'polarArea',
+        data:{ labels:['病假','事假','公假','遲到'],
+          datasets:[{ data:[
+            students.reduce((s,x)=>s+x.sick,0),
+            students.reduce((s,x)=>s+x.personal,0),
+            students.reduce((s,x)=>s+x.official,0),
+            students.reduce((s,x)=>s+x.late,0),
+          ], backgroundColor:['rgba(77,159,255,.6)','rgba(178,108,255,.6)','rgba(46,232,203,.6)','rgba(255,203,79,.6)'],
+          borderColor:'#11121a', borderWidth:2 }] },
+        options:{ responsive:true, maintainAspectRatio:false,
+          plugins:{ legend:{ position:'bottom', labels:{color:'#8a90b4',font:{family:'Noto Sans TC'},padding:8} } } }
+      }));
+    }
+
+    onMounted(() => nextTick(buildCharts));
+    watch(() => props.data, () => nextTick(buildCharts));
+
+    return { lineRef, donutRef, histRef, gradeRef, leaveRef };
+  },
+  template: `
+  <div>
+    <div class="chart-row-2">
+      <div class="card">
+        <div class="card-title">各週出席率趨勢</div>
+        <div class="chart-wrap"><canvas ref="lineRef"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-title">出缺席比例</div>
+        <div class="chart-wrap"><canvas ref="donutRef"></canvas></div>
+      </div>
+    </div>
+    <div class="chart-row-3">
+      <div class="card">
+        <div class="card-title">缺席次數分布</div>
+        <div class="chart-wrap"><canvas ref="histRef"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-title">年級別平均出席率</div>
+        <div class="chart-wrap"><canvas ref="gradeRef"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-title">假別統計</div>
+        <div class="chart-wrap"><canvas ref="leaveRef"></canvas></div>
+      </div>
+    </div>
+  </div>`
+};
+
+/* ══════════════════════════════
+   元件：熱力圖
+══════════════════════════════ */
+const HeatMap = {
+  props: ['students', 'classDays', 'maxRows'],
+  setup(props) {
+    function heatColor(n, max) {
+      if (n === 0) return '#11121a';
+      const p = n / max;
+      if (p < 0.34) return 'rgba(255,95,109,.45)';
+      if (p < 0.67) return 'rgba(255,203,79,.55)';
+      return 'rgba(61,220,132,.65)';
+    }
+    const showRows = computed(() => props.students.slice(0, props.maxRows || 30));
+    return { heatColor, showRows };
+  },
+  template: `
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-title">個人出席熱力圖（學號 × 上課日）</div>
+    <div class="hm-scroll">
+      <div class="hm-day-header">
+        <div class="hm-day-lbl" v-for="d in classDays" :key="d">{{ d.slice(5) }}</div>
+      </div>
+      <div>
+        <div class="hm-row" v-for="s in showRows" :key="s.account">
+          <div class="hm-id" :title="s.account">{{ s.account }}</div>
+          <div class="hm-cell" v-for="d in classDays" :key="d"
+            :style="{ background: heatColor(s.daily[d], 3) }"
+            :title="s.account + ' ' + d + ': ' + s.daily[d] + '/3 節出席'">
+          </div>
+        </div>
+      </div>
+      <div class="hm-legend">
+        <div class="hm-legend-cell" v-for="n in [0,1,2,3]" :key="n" :style="{ background: heatColor(n,3) }"></div>
+        <span class="hm-legend-txt">0節 → 全出席</span>
+      </div>
+    </div>
+  </div>`
+};
+
+/* ══════════════════════════════
+   元件：學生明細表
+══════════════════════════════ */
+const StudentTable = {
+  props: ['students', 'totalSessions'],
+  setup(props) {
+    const searchQ    = ref('');
+    const filterMode = ref('all');
+    const sortKey    = ref('seat');
+    const sortDesc   = ref(false);
+
+    const FILTERS = [
+      { key:'all',    label:'全部' },
+      { key:'risk',   label:'高風險(缺≥15)' },
+      { key:'warn',   label:'需注意(缺≥6)' },
+      { key:'ok',     label:'正常' },
+      { key:'perfect',label:'全勤' },
+    ];
+
+    const tableData = computed(() => {
+      let list = [...props.students];
+      if (searchQ.value) list = list.filter(s => s.account.includes(searchQ.value) || s.seat.includes(searchQ.value));
+      if (filterMode.value === 'risk')    list = list.filter(s => s.absent >= 15);
+      if (filterMode.value === 'warn')    list = list.filter(s => s.absent >= 6 && s.absent < 15);
+      if (filterMode.value === 'ok')      list = list.filter(s => s.absent < 6);
+      if (filterMode.value === 'perfect') list = list.filter(s => s.absent === 0);
+      list.sort((a, b) => {
+        const va = a[sortKey.value], vb = b[sortKey.value];
+        if (typeof va === 'string') return sortDesc.value ? vb.localeCompare(va) : va.localeCompare(vb);
+        return sortDesc.value ? vb - va : va - vb;
+      });
+      return list;
+    });
+
+    function sortBy(k) {
+      if (sortKey.value === k) sortDesc.value = !sortDesc.value;
+      else { sortKey.value = k; sortDesc.value = true; }
+    }
+    function icon(k) { return sortKey.value === k ? (sortDesc.value ? ' ↓' : ' ↑') : ''; }
+    function rateColor(r) { return r >= 80 ? 'var(--green)' : r >= 50 ? 'var(--yel)' : 'var(--red)'; }
+
+    return { searchQ, filterMode, FILTERS, tableData, sortBy, icon, rateColor };
+  },
+  template: `
+  <div class="card">
+    <div class="card-title">學生出缺席明細</div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">篩選：</span>
+      <button v-for="f in FILTERS" :key="f.key"
+        class="ctrl-btn" :class="{ active: filterMode === f.key }"
+        @click="filterMode = f.key">{{ f.label }}</button>
+      <input class="ctrl-search" v-model="searchQ" placeholder="搜尋學號或座號…" />
+      <span class="ctrl-count">共 {{ tableData.length }} 位</span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th @click="sortBy('seat')">座號{{ icon('seat') }}</th>
+            <th @click="sortBy('account')">學號{{ icon('account') }}</th>
+            <th @click="sortBy('grade')">年級{{ icon('grade') }}</th>
+            <th @click="sortBy('present')">出席節{{ icon('present') }}</th>
+            <th @click="sortBy('absent')">缺席節{{ icon('absent') }}</th>
+            <th @click="sortBy('late')">遲到{{ icon('late') }}</th>
+            <th @click="sortBy('sick')">病假{{ icon('sick') }}</th>
+            <th @click="sortBy('personal')">事假{{ icon('personal') }}</th>
+            <th @click="sortBy('official')">公假{{ icon('official') }}</th>
+            <th @click="sortBy('rate')">出席率{{ icon('rate') }}</th>
+            <th>狀態</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="s in tableData" :key="s.account">
+            <td class="mono" style="color:var(--mt2)">{{ s.seat }}</td>
+            <td class="mono" style="color:var(--tx)">{{ s.account }}</td>
+            <td class="mono" style="color:var(--mt)">{{ s.grade }}</td>
+            <td class="mono" style="color:var(--green)">{{ s.present }}</td>
+            <td class="mono" :style="{color: s.absent>=15?'var(--red)':s.absent>=6?'var(--yel)':'var(--mt)'}">{{ s.absent }}</td>
+            <td class="mono" style="color:var(--purple)">{{ s.late }}</td>
+            <td class="mono" style="color:var(--blue)">{{ s.sick }}</td>
+            <td class="mono" style="color:var(--blue)">{{ s.personal }}</td>
+            <td class="mono" style="color:var(--teal)">{{ s.official }}</td>
+            <td>
+              <div class="mono" style="font-size:11px">{{ s.rate }}%</div>
+              <div class="rate-bar">
+                <div class="rate-fill" :style="{width:s.rate+'%', background:rateColor(s.rate)}"></div>
+              </div>
+            </td>
+            <td>
+              <span class="badge" :class="s.absent>=15?'b-danger':s.absent>=6?'b-warn':'b-ok'">
+                {{ s.absent>=15?'高風險':s.absent>=6?'需注意':'正常' }}
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>`
+};
+
+/* ══════════════════════════════
+   元件：主儀表板
+══════════════════════════════ */
+const Dashboard = {
+  props: ['data'],
+  emits: ['reset'],
+  components: { ChartPanel, HeatMap, StudentTable },
+  setup(props, { emit }) {
+    const { classDays, dailyRates, totalSessions, students, dept, cls } = props.data;
+
+    const totalPresent = computed(() => students.reduce((s,x)=>s+x.present,0));
+    const totalAbsent  = computed(() => students.reduce((s,x)=>s+x.absent,0));
+    const atRisk       = computed(() => students.filter(s=>s.absent>=15));
+    const perfectCount = computed(() => students.filter(s=>s.absent===0).length);
+    const overallRate  = computed(() => Math.round(totalPresent.value/(totalSessions*students.length)*100));
+    const avgAbsent    = computed(() => (totalAbsent.value/students.length).toFixed(1));
+
+    return {
+      classDays, totalSessions, students, dept, cls,
+      totalPresent, totalAbsent, atRisk, perfectCount, overallRate, avgAbsent,
+      emit
+    };
+  },
+  template: `
+  <div class="dashboard">
+    <!-- 頂列 -->
+    <div class="topbar">
+      <div class="topbar-left">
+        <div class="badge-row">
+          <span class="meta-badge">{{ dept }}</span>
+          <span class="meta-badge">{{ cls }} 班</span>
+          <span class="meta-badge">{{ students.length }} 人</span>
+          <span class="meta-badge">{{ classDays.length }} 上課日 · {{ totalSessions }} 節次</span>
+          <span class="meta-badge">{{ classDays[0] }} ～ {{ classDays[classDays.length-1] }}</span>
+        </div>
+        <h1>班級出缺席分析儀表板 <span class="vue-tag">Vue 3</span></h1>
+      </div>
+      <button class="back-btn" @click="emit('reset')">← 重新上傳</button>
+    </div>
+
+    <!-- KPI -->
+    <div class="kpi-grid">
+      <div class="kpi c-green">
+        <div class="kpi-label">整體出席率</div>
+        <div class="kpi-val c-green">{{ overallRate }}%</div>
+        <div class="kpi-sub">{{ totalPresent }} / {{ totalSessions * students.length }} 人次</div>
+      </div>
+      <div class="kpi c-red">
+        <div class="kpi-label">總缺席人次</div>
+        <div class="kpi-val c-red">{{ totalAbsent }}</div>
+        <div class="kpi-sub">平均每人 {{ avgAbsent }} 節</div>
+      </div>
+      <div class="kpi c-yel">
+        <div class="kpi-label">需關注學生</div>
+        <div class="kpi-val c-yel">{{ atRisk.length }}</div>
+        <div class="kpi-sub">缺席 ≥ 15 節</div>
+      </div>
+      <div class="kpi c-blue">
+        <div class="kpi-label">全勤學生</div>
+        <div class="kpi-val c-blue">{{ perfectCount }}</div>
+        <div class="kpi-sub">出席率 100%</div>
+      </div>
+      <div class="kpi c-purple">
+        <div class="kpi-label">班級人數</div>
+        <div class="kpi-val c-purple">{{ students.length }}</div>
+        <div class="kpi-sub">{{ classDays.length }} 個上課日</div>
+      </div>
+    </div>
+
+    <!-- 警示 -->
+    <div class="alert-bar" v-if="atRisk.length">
+      <span class="alert-title">⚠ 缺席異常</span>
+      <span v-for="s in atRisk" :key="s.account" class="alert-chip">
+        {{ s.seat }}｜{{ s.account }}（缺{{ s.absent }}節）
+      </span>
+    </div>
+
+    <!-- 圖表 -->
+    <chart-panel :data="$props.data" />
+
+    <!-- 熱力圖 -->
+    <heat-map :students="students" :class-days="classDays" :max-rows="35" />
+
+    <!-- 學生明細 -->
+    <student-table :students="students" :total-sessions="totalSessions" />
+  </div>`
+};
+
+/* ══════════════════════════════
+   根應用程式
+══════════════════════════════ */
+createApp({
+  components: { UploadPage, Dashboard },
+  setup() {
+    const data = ref(null);
+    const onDataLoaded = (parsed) => { data.value = parsed; };
+    return { data, onDataLoaded };
+  },
+  template: `
+    <upload-page v-if="!data" @loaded="onDataLoaded" />
+    <dashboard  v-else :data="data" @reset="data=null" />`
+}).mount('#app');
+</script>
+</body>
+</html>
