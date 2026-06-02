@@ -138,13 +138,13 @@ body { font-family:var(--font-main); background:var(--bg); color:var(--tx); min-
 
 /* Heatmap */
 .hm-scroll { overflow-x:auto; }
-.hm-day-header { display:flex; padding-left:96px; gap:3px; margin-bottom:3px; }
+.hm-day-header { display:flex; padding-left:116px; gap:3px; margin-bottom:3px; }
 .hm-day-lbl { width:28px; font-size:8px; color:var(--mt); text-align:center; font-family:var(--font-mono); }
 .hm-row { display:flex; align-items:center; gap:3px; margin-bottom:2px; }
-.hm-id { width:90px; font-size:9px; color:var(--mt2); font-family:var(--font-mono); text-align:right; padding-right:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hm-id { width:110px; font-size:9px; color:var(--mt2); font-family:var(--font-mono); text-align:right; padding-right:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .hm-cell { width:28px; height:20px; border-radius:3px; cursor:pointer; transition:transform .1s; flex-shrink:0; }
 .hm-cell:hover { transform:scale(1.15); }
-.hm-legend { display:flex; align-items:center; gap:8px; padding-left:96px; margin-top:8px; }
+.hm-legend { display:flex; align-items:center; gap:8px; padding-left:116px; margin-top:8px; }
 .hm-legend-cell { width:24px; height:14px; border-radius:3px; }
 .hm-legend-txt { font-size:9px; color:var(--mt); }
 
@@ -505,28 +505,58 @@ const HeatMap = {
       if (p < 0.67) return 'rgba(255,203,79,.55)';
       return 'rgba(61,220,132,.65)';
     }
-    const showRows = computed(() => props.students.slice(0, props.maxRows || 30));
-    return { heatColor, showRows };
+
+    // ── 修正：不以 account 為 key，改用陣列索引，避免重複帳號被 Vue 跳過 ──
+    // maxRows 不傳就顯示全部（不裁切）
+    const showRows = computed(() =>
+      props.maxRows ? props.students.slice(0, props.maxRows) : props.students
+    );
+
+    // 偵測重複帳號（用於警示標記）
+    const dupeAccounts = computed(() => {
+      const seen = {}, dupes = new Set();
+      for (const s of props.students) {
+        if (seen[s.account]) dupes.add(s.account);
+        seen[s.account] = true;
+      }
+      return dupes;
+    });
+
+    return { heatColor, showRows, dupeAccounts };
   },
   template: `
   <div class="card" style="margin-bottom:16px">
-    <div class="card-title">個人出席熱力圖（學號 × 上課日）</div>
-    <div class="hm-scroll">
-      <div class="hm-day-header">
+    <div class="card-title">
+      個人出席熱力圖（學號 × 上課日）
+      <span style="font-weight:400;color:var(--mt)">— 共 {{ showRows.length }} 位學生</span>
+      <span v-if="dupeAccounts.size > 0"
+        style="margin-left:8px;font-size:9px;color:#ff5f6d;font-weight:600">
+        ⚠ 發現 {{ dupeAccounts.size }} 個重複帳號（以 * 標記）
+      </span>
+    </div>
+    <div class="hm-scroll" style="overflow-y:auto;max-height:none">
+      <div class="hm-day-header" style="position:sticky;top:0;background:var(--s1);z-index:5;padding-bottom:2px">
         <div class="hm-day-lbl" v-for="d in classDays" :key="d">{{ d.slice(5) }}</div>
       </div>
       <div>
-        <div class="hm-row" v-for="s in showRows" :key="s.account">
-          <div class="hm-id" :title="s.account">{{ s.account }}</div>
+        <!-- ✅ key 改用 idx（陣列索引），確保每位學生都被渲染，不受重複帳號影響 -->
+        <div class="hm-row" v-for="(s, idx) in showRows" :key="idx">
+          <div class="hm-id"
+            :title="'學號:' + s.account + '　座號:' + s.seat"
+            :style="dupeAccounts.has(s.account) ? {color:'#ff5f6d'} : {}">
+            {{ s.account }}
+            <span style="font-size:8px;opacity:.7">{{ dupeAccounts.has(s.account) ? '*' : '' }}</span>
+          </div>
           <div class="hm-cell" v-for="d in classDays" :key="d"
-            :style="{ background: heatColor(s.daily[d], 3) }"
-            :title="s.account + ' ' + d + ': ' + s.daily[d] + '/3 節出席'">
+            :style="{ background: heatColor(s.daily[d] ?? 0, 3) }"
+            :title="'座號' + s.seat + ' ' + d + ': ' + (s.daily[d] ?? 0) + '/3 節出席'">
           </div>
         </div>
       </div>
-      <div class="hm-legend">
-        <div class="hm-legend-cell" v-for="n in [0,1,2,3]" :key="n" :style="{ background: heatColor(n,3) }"></div>
-        <span class="hm-legend-txt">0節 → 全出席</span>
+      <div class="hm-legend" style="margin-top:8px">
+        <div class="hm-legend-cell" v-for="n in [0,1,2,3]" :key="n"
+          :style="{ background: heatColor(n,3) }"></div>
+        <span class="hm-legend-txt">0節缺席 → 全部出席（3節）</span>
       </div>
     </div>
   </div>`
@@ -604,7 +634,7 @@ const StudentTable = {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="s in tableData" :key="s.account">
+          <tr v-for="(s, idx) in tableData" :key="idx">
             <td class="mono" style="color:var(--mt2)">{{ s.seat }}</td>
             <td class="mono" style="color:var(--tx)">{{ s.account }}</td>
             <td class="mono" style="color:var(--mt)">{{ s.grade }}</td>
@@ -713,7 +743,7 @@ const Dashboard = {
     <chart-panel :data="$props.data" />
 
     <!-- 熱力圖 -->
-    <heat-map :students="students" :class-days="classDays" :max-rows="35" />
+    <heat-map :students="students" :class-days="classDays" />
 
     <!-- 學生明細 -->
     <student-table :students="students" :total-sessions="totalSessions" />
